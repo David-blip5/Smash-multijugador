@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Smash Multijugador</title><style>
+*{box-sizing:border-box}body{margin:0;background:#111a35;color:white;font-family:system-ui;touch-action:none}header{padding:12px;text-align:center;font-weight:900;color:#ffdc68;font-size:22px}
+main{max-width:900px;margin:auto;padding:12px}.panel{background:#202d52;border:1px solid #718cc9;border-radius:18px;padding:16px;margin:12px 0}
+input,select,button{font:inherit;border:0;border-radius:12px;padding:11px}input,select{width:100%;margin:5px 0 12px;background:#edf2ff;color:#15203b}
+button{background:#ffcf4d;color:#251b36;font-weight:900;cursor:pointer}.row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:1}
+#status{color:#b9d1ff;font-size:14px;min-height:22px}#room{font-size:30px;letter-spacing:5px;color:#ffdf75;font-weight:900}
+#players{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}.player{background:#34466f;border-radius:12px;padding:10px;font-size:14px}
+#arena{width:100%;height:360px;background:linear-gradient(#334b83,#182448);border-radius:16px;display:block}
+.hidden{display:none}.muted{color:#c3d0ed;font-size:13px}
+</style></head><body>
+<header>⭐ SMASH MULTIJUGADOR ⭐</header><main>
+<section id="lobby" class="panel">
+<h2>Juega con tus suscriptores</h2><label>Tu nombre</label><input id="name" maxlength="16" placeholder="Tu nombre de jugador">
+<label>Personaje</label><select id="character"><option>Mario</option><option>Luigi</option><option>Yoshi</option><option>Kirby</option><option>Pikachu</option><option>Among Us rojo</option><option>Among Us azul</option><option>Among Us verde</option></select>
+<label>Modo de juego</label><select id="mode"><option value="free">Todos contra todos</option><option value="teams">Por equipos</option><option value="survival">🧟 Supervivientes (infinito, cooperativo)</option></select>
+<div class="row"><button id="create">CREAR SALA</button><button id="join">UNIRME A UNA SALA</button></div>
+<div id="joinbox" class="hidden"><label>Código de sala</label><input id="code" maxlength="5" placeholder="ABCDE"><button id="joinConfirm">ENTRAR</button></div>
+<p id="status">Conecta el servidor para empezar. Máximo 16 jugadores por sala.</p>
+</section>
+<section id="roomPanel" class="panel hidden">
+<div class="muted">CÓDIGO PARA COMPARTIR</div><div id="room">-----</div>
+<p id="roomInfo">Esperando jugadores…</p><div id="players"></div>
+<div class="row" style="margin-top:12px"><button id="start">EMPEZAR PARTIDA</button><button id="leave">SALIR DE LA SALA</button></div>
+<p class="muted">Comparte el código con tus suscriptores. El creador de la sala puede iniciar la partida.</p>
+</section>
+<section id="gamePanel" class="panel hidden">
+<h2 id="gameTitle">¡A luchar!</h2><canvas id="arena"></canvas>
+<p id="gameStatus" class="muted">Controles: A/D o ◀ ▶ para moverte · W/↑ para saltar · J golpe · K especial.</p>
+<div class="row"><button data-key="left">◀</button><button data-key="right">▶</button><button data-key="jump">⬆ SALTAR</button><button data-key="hit">👊 GOLPE</button><button data-key="special">⚡ ESPECIAL</button></div>
+</section>
+<p class="muted">Prototipo inicial: la sala online funciona al instalar y publicar el servidor. Esta carpeta incluye el servidor y las instrucciones.</p>
+</main>
+<script src="/socket.io/socket.io.js"></script><script>
+const socket=io();let roomCode='',isHost=false,players={},keys={};const $=id=>document.getElementById(id);
+socket.on('connect',()=>$('status').textContent='Conectado al servidor. ¡Puedes crear una sala!');
+socket.on('connect_error',()=>$('status').textContent='No se encuentra el servidor. Inicia server.js siguiendo el README.');
+function payload(){return {name:$('name').value.trim()||'Jugador',character:$('character').value,mode:$('mode').value};}
+$('create').onclick=()=>socket.emit('createRoom',payload(),reply);
+$('join').onclick=()=>$('joinbox').classList.toggle('hidden');
+$('joinConfirm').onclick=()=>socket.emit('joinRoom',{...payload(),code:$('code').value.toUpperCase()},reply);
+function reply(r){if(!r.ok){$('status').textContent=r.error;return;}roomCode=r.code;isHost=r.host;showRoom(r);}
+function showRoom(r){$('lobby').classList.add('hidden');$('roomPanel').classList.remove('hidden');$('room').textContent=r.code;renderPlayers(r.players);$('roomInfo').textContent=`${r.players.length}/16 jugadores · ${modeName(r.mode)}`;$('start').style.display=isHost?'block':'none';}
+function modeName(mode){return mode==='teams'?'Por equipos':mode==='survival'?'🧟 Supervivientes · cooperativo infinito':'Todos contra todos';}
+function renderPlayers(list){$('players').innerHTML=list.map((p,i)=>`<div class="player">${i+1}. <b>${esc(p.name)}</b><br>${esc(p.character)}${p.host?' · ANFITRIÓN':''}</div>`).join('');}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+socket.on('roomUpdate',r=>{if(r.code===roomCode){renderPlayers(r.players);$('roomInfo').textContent=`${r.players.length}/16 jugadores · ${modeName(r.mode)}`;}});
+$('start').onclick=()=>socket.emit('startGame',{code:roomCode});
+$('leave').onclick=()=>{socket.emit('leaveRoom');roomCode='';$('roomPanel').classList.add('hidden');$('lobby').classList.remove('hidden');};
+socket.on('gameStarted',r=>{$('roomPanel').classList.add('hidden');$('gamePanel').classList.remove('hidden');$('gameTitle').textContent=r.mode==='teams'?'¡Combate por equipos!':r.mode==='survival'?'🧟 ¡SUPERVIVIENTES: APOCALIPSIS ZOMBI!':'¡Todos contra todos!';$('gameStatus').textContent=r.mode==='survival'?'Modo cooperativo infinito: todos contra oleadas de bots zombis. Sobrevivid juntos el máximo tiempo posible. (IA zombi y oleadas pendientes de implementar.)':'Partida iniciada. Movimiento sincronizado en esta primera prueba.';});
+socket.on('playerState',list=>draw(list));
+function send(){if(roomCode)socket.emit('input',{code:roomCode,keys});}
+document.querySelectorAll('[data-key]').forEach(b=>{let k=b.dataset.key;b.onpointerdown=e=>{e.preventDefault();keys[k]=true;send()};['pointerup','pointerleave','pointercancel'].forEach(ev=>b.addEventListener(ev,()=>{keys[k]=false;send()}));});
+window.addEventListener('keydown',e=>{let m={ArrowLeft:'left',KeyA:'left',ArrowRight:'right',KeyD:'right',ArrowUp:'jump',KeyW:'jump',KeyJ:'hit',KeyK:'special'};if(m[e.code]){keys[m[e.code]]=true;send();}});
+window.addEventListener('keyup',e=>{let m={ArrowLeft:'left',KeyA:'left',ArrowRight:'right',KeyD:'right',ArrowUp:'jump',KeyW:'jump',KeyJ:'hit',KeyK:'special'};if(m[e.code]){keys[m[e.code]]=false;send();}});
+function draw(list=[]){let c=$('arena'),x=c.getContext('2d'),d=window.devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;c.width=w*d;c.height=h*d;x.scale(d,d);x.clearRect(0,0,w,h);x.fillStyle='#18264a';x.fillRect(0,h-50,w,50);x.fillStyle='#46c5a5';x.fillRect(w*.18,h-58,w*.64,12);x.fillStyle='#a77bd5';x.fillRect(w*.32,h-135,w*.18,10);x.fillRect(w*.57,h-135,w*.18,10);list.forEach((p,i)=>{let px=(p.x||.5)*w,py=(p.y||.65)*h;x.fillStyle=p.color||'#ef5757';x.beginPath();x.arc(px,py,15,0,Math.PI*2);x.fill();x.fillStyle='white';x.fillText(p.name,px-20,py-22);});}
+</script></body></html>
